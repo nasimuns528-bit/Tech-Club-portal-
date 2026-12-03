@@ -1,0 +1,6 @@
+{
+  "name": "GITAMW – Unified Technical Clubs Management Portal",
+  "description": "Official technical clubs management platform for Cyber Aegis Club and AI & DS Club at Gouthami Institute of Technology and Management for Women.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

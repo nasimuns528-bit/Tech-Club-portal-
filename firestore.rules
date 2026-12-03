@@ -1,0 +1,1043 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidClubId(clubId) {
+      return clubId in ['cyber-aegis', 'ai-ds'];
+    }
+
+    function isValidClubScope(scope) {
+      return scope in ['cyber-aegis', 'ai-ds', 'both', 'none'];
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'shaiknasimoon09@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'SUPER_ADMIN')
+      );
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasUserDoc() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isClubManager(clubId) {
+      return isSuperAdmin() || (
+        hasUserDoc() &&
+        userDoc().role in ['FACULTY_COORDINATOR', 'CLUB_PRESIDENT', 'AUTHORIZED_CLUB_LEAD'] &&
+        (userDoc().assignedClub == clubId || userDoc().assignedClub == 'both')
+      );
+    }
+
+    function isClubSeniorAdmin(clubId) {
+      return isSuperAdmin() || (
+        hasUserDoc() &&
+        userDoc().role in ['FACULTY_COORDINATOR', 'CLUB_PRESIDENT'] &&
+        (userDoc().assignedClub == clubId || userDoc().assignedClub == 'both')
+      );
+    }
+
+    function isClubPresident(clubId) {
+      return hasUserDoc() &&
+        userDoc().role == 'CLUB_PRESIDENT' &&
+        (userDoc().assignedClub == clubId || userDoc().assignedClub == 'both');
+    }
+
+    function isFacultyCoordinator(clubId) {
+      return hasUserDoc() &&
+        userDoc().role == 'FACULTY_COORDINATOR' &&
+        (userDoc().assignedClub == clubId || userDoc().assignedClub == 'both');
+    }
+
+    function isAnyManager() {
+      return isSuperAdmin() || (
+        hasUserDoc() &&
+        userDoc().role in ['FACULTY_COORDINATOR', 'CLUB_PRESIDENT', 'AUTHORIZED_CLUB_LEAD']
+      );
+    }
+
+    function isActiveClubMember(clubId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/club_memberships/$(clubId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/club_memberships/$(clubId + '_' + request.auth.uid)).data.status == 'active';
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalStatusHistory(data) {
+      return !('statusHistory' in data) || (
+        data.statusHistory is list &&
+        data.statusHistory.size() <= 30 &&
+        (data.statusHistory.size() == 0 || data.statusHistory[0] is map)
+      );
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'assignedClub', 'emailNotificationsEnabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'contactEmail', 'fullName', 'clubPosition', 'studentId', 'department', 'academicYear', 'photoUrl', 'role', 'assignedClub', 'emailNotificationsEnabled', 'createdAt', 'updatedAt']) &&
+        isValidString(data.uid, 1, 128) &&
+        isValidString(data.email, 3, 200) &&
+        isOptionalString(data, 'contactEmail', 200) &&
+        isValidString(data.fullName, 1, 120) &&
+        isOptionalString(data, 'clubPosition', 100) &&
+        isOptionalString(data, 'studentId', 40) &&
+        isOptionalString(data, 'department', 100) &&
+        isOptionalString(data, 'academicYear', 40) &&
+        isOptionalString(data, 'photoUrl', 500) &&
+        data.role in ['SUPER_ADMIN', 'FACULTY_COORDINATOR', 'CLUB_PRESIDENT', 'AUTHORIZED_CLUB_LEAD', 'STUDENT_MEMBER', 'PUBLIC_VISITOR'] &&
+        isValidClubScope(data.assignedClub) &&
+        data.emailNotificationsEnabled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClub(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'subtitle', 'tagline', 'description', 'welcomeMessage', 'mission', 'vision', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'category', 'subtitle', 'tagline', 'description', 'welcomeMessage', 'logoUrl', 'collegeLogoUrl', 'mission', 'vision', 'objectives', 'facultyCoordinator', 'clubLeadership', 'officeBearers', 'contactEmail', 'updatedAt', 'updatedBy']) &&
+        isValidClubId(data.id) &&
+        isValidString(data.name, 2, 120) &&
+        isValidString(data.category, 2, 120) &&
+        isValidString(data.subtitle, 2, 160) &&
+        isValidString(data.tagline, 2, 200) &&
+        isValidString(data.description, 2, 2500) &&
+        isValidString(data.welcomeMessage, 2, 1500) &&
+        isOptionalString(data, 'logoUrl', 500) &&
+        isOptionalString(data, 'collegeLogoUrl', 500) &&
+        isValidString(data.mission, 2, 2500) &&
+        isValidString(data.vision, 2, 2500) &&
+        (!('objectives' in data) || (data.objectives is list && data.objectives.size() <= 20)) &&
+        (!('facultyCoordinator' in data) || data.facultyCoordinator is map) &&
+        (!('clubLeadership' in data) || (data.clubLeadership is list && data.clubLeadership.size() <= 15)) &&
+        (!('officeBearers' in data) || (data.officeBearers is list && data.officeBearers.size() <= 25)) &&
+        isOptionalString(data, 'contactEmail', 200) &&
+        isOptionalString(data, 'updatedBy', 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMembershipApplication(data) {
+      return data.keys().hasAll(['clubId', 'applicantUid', 'fullName', 'studentId', 'department', 'academicYear', 'email', 'contactNumber', 'areasOfInterest', 'technicalSkills', 'motivation', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'clubId', 'applicantUid', 'fullName', 'studentId', 'department', 'academicYear', 'section', 'email', 'contactNumber',
+          'areasOfInterest', 'technicalSkills', 'motivation', 'status',
+          'presidentApprovalStatus', 'presidentReviewedBy', 'presidentReviewerName', 'presidentReviewNotes', 'presidentReviewedAt',
+          'facultyApprovalStatus', 'facultyReviewedBy', 'facultyReviewerName', 'facultyReviewNotes', 'facultyReviewedAt',
+          'reviewNotes', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'statusHistory', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.applicantUid, 1, 128) &&
+        isValidString(data.fullName, 2, 120) &&
+        isValidString(data.studentId, 2, 40) &&
+        isValidString(data.department, 2, 100) &&
+        isValidString(data.academicYear, 1, 40) &&
+        isOptionalString(data, 'section', 20) &&
+        isValidString(data.email, 3, 200) &&
+        isValidString(data.contactNumber, 6, 25) &&
+        isValidString(data.areasOfInterest, 2, 500) &&
+        isValidString(data.technicalSkills, 2, 500) &&
+        isValidString(data.motivation, 5, 1500) &&
+        data.status in ['pending', 'under_review', 'approved', 'rejected', 'modification_required'] &&
+        (!('presidentApprovalStatus' in data) || data.presidentApprovalStatus in ['pending', 'under_review', 'approved', 'rejected', 'modification_required']) &&
+        isOptionalString(data, 'presidentReviewedBy', 128) &&
+        isOptionalString(data, 'presidentReviewerName', 120) &&
+        isOptionalString(data, 'presidentReviewNotes', 500) &&
+        (!('presidentReviewedAt' in data) || data.presidentReviewedAt is timestamp) &&
+        (!('facultyApprovalStatus' in data) || data.facultyApprovalStatus in ['pending', 'under_review', 'approved', 'rejected', 'modification_required']) &&
+        isOptionalString(data, 'facultyReviewedBy', 128) &&
+        isOptionalString(data, 'facultyReviewerName', 120) &&
+        isOptionalString(data, 'facultyReviewNotes', 500) &&
+        (!('facultyReviewedAt' in data) || data.facultyReviewedAt is timestamp) &&
+        isOptionalString(data, 'reviewNotes', 500) &&
+        isOptionalString(data, 'reviewedBy', 128) &&
+        isOptionalString(data, 'reviewedByName', 120) &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        isOptionalStatusHistory(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDualApprovalTransition(inc) {
+      return (
+        (inc.status == 'approved' && inc.presidentApprovalStatus == 'approved' && inc.facultyApprovalStatus == 'approved') ||
+        (inc.status == 'rejected' && (inc.presidentApprovalStatus == 'rejected' || inc.facultyApprovalStatus == 'rejected')) ||
+        (inc.status in ['under_review', 'modification_required'] &&
+          inc.presidentApprovalStatus != 'rejected' &&
+          inc.facultyApprovalStatus != 'rejected' &&
+          !(inc.presidentApprovalStatus == 'approved' && inc.facultyApprovalStatus == 'approved')) ||
+        (inc.status == 'pending' &&
+          inc.presidentApprovalStatus in ['pending', 'under_review', 'approved'] &&
+          inc.facultyApprovalStatus in ['pending', 'under_review', 'approved'] &&
+          !(inc.presidentApprovalStatus == 'approved' && inc.facultyApprovalStatus == 'approved'))
+      );
+    }
+
+    function isValidClubMembership(data) {
+      return data.keys().hasAll(['clubId', 'memberUid', 'fullName', 'studentId', 'department', 'academicYear', 'designation', 'membershipCode', 'verificationToken', 'status', 'showInPublicDirectory', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clubId', 'memberUid', 'fullName', 'studentId', 'department', 'academicYear', 'designation', 'photoUrl', 'membershipCode', 'verificationToken', 'status', 'showInPublicDirectory', 'approvedBy', 'joinedAt', 'updatedAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.memberUid, 1, 128) &&
+        isValidString(data.fullName, 2, 120) &&
+        isValidString(data.studentId, 2, 40) &&
+        isValidString(data.department, 2, 100) &&
+        isValidString(data.academicYear, 1, 40) &&
+        isValidString(data.designation, 2, 100) &&
+        isOptionalString(data, 'photoUrl', 500) &&
+        isValidString(data.membershipCode, 6, 64) &&
+        isValidString(data.verificationToken, 12, 64) &&
+        data.status in ['active', 'inactive', 'revoked'] &&
+        data.showInPublicDirectory is bool &&
+        isOptionalString(data, 'approvedBy', 128) &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDigitalIdVerification(data) {
+      return data.keys().hasAll(['verificationToken', 'clubId', 'clubName', 'fullName', 'studentId', 'membershipCode', 'designation', 'academicYear', 'status', 'updatedAt']) &&
+        data.keys().hasOnly(['verificationToken', 'clubId', 'clubName', 'fullName', 'studentId', 'membershipCode', 'designation', 'academicYear', 'photoUrl', 'status', 'updatedAt']) &&
+        isValidString(data.verificationToken, 12, 64) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.clubName, 2, 120) &&
+        isValidString(data.fullName, 2, 120) &&
+        isValidString(data.studentId, 2, 40) &&
+        isValidString(data.membershipCode, 6, 64) &&
+        isValidString(data.designation, 2, 100) &&
+        isValidString(data.academicYear, 1, 40) &&
+        isOptionalString(data, 'photoUrl', 500) &&
+        data.status in ['active', 'inactive', 'revoked'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAchievement(data) {
+      return data.keys().hasAll(['clubId', 'title', 'description', 'category', 'eventName', 'achievementDate', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'clubId', 'title', 'description', 'category', 'level', 'eventName', 'achievementDate',
+          'teamMembers', 'recognitionDetails', 'imageUrl', 'imageUrls', 'certificateUrl',
+          'status', 'approvalStatus', 'submittedByUid', 'submittedByName', 'reviewFeedback',
+          'reviewedBy', 'reviewedByName', 'reviewedAt', 'statusHistory', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.description, 2, 3000) &&
+        isValidString(data.category, 2, 80) &&
+        (!('level' in data) || data.level in ['College', 'University', 'State', 'National', 'International', 'Other']) &&
+        isValidString(data.eventName, 2, 180) &&
+        isValidString(data.achievementDate, 4, 30) &&
+        (!('teamMembers' in data) || (data.teamMembers is list && data.teamMembers.size() <= 20)) &&
+        isOptionalString(data, 'recognitionDetails', 500) &&
+        isOptionalString(data, 'imageUrl', 500) &&
+        (!('imageUrls' in data) || (data.imageUrls is list && data.imageUrls.size() <= 10 && (data.imageUrls.size() == 0 || data.imageUrls[0] is string))) &&
+        isOptionalString(data, 'certificateUrl', 500) &&
+        data.status in ['published', 'draft'] &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'under_review', 'approved', 'rejected', 'modification_required']) &&
+        isOptionalString(data, 'submittedByUid', 128) &&
+        isOptionalString(data, 'submittedByName', 120) &&
+        isOptionalString(data, 'reviewFeedback', 1000) &&
+        isOptionalString(data, 'reviewedBy', 128) &&
+        isOptionalString(data, 'reviewedByName', 120) &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        isOptionalStatusHistory(data) &&
+        isValidString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['clubId', 'title', 'description', 'category', 'publishedAt', 'authorUid', 'authorName', 'status', 'isPinned', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clubId', 'title', 'description', 'category', 'publishedAt', 'expiresAt', 'attachmentUrl', 'attachmentName', 'authorUid', 'authorName', 'status', 'isPinned', 'createdAt', 'updatedAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.description, 2, 4000) &&
+        isValidString(data.category, 2, 80) &&
+        isValidString(data.publishedAt, 4, 40) &&
+        isOptionalString(data, 'expiresAt', 40) &&
+        isOptionalString(data, 'attachmentUrl', 500) &&
+        isOptionalString(data, 'attachmentName', 200) &&
+        isValidString(data.authorUid, 1, 128) &&
+        isValidString(data.authorName, 1, 120) &&
+        data.status in ['published', 'draft', 'archived'] &&
+        data.isPinned is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['clubId', 'title', 'description', 'eventType', 'eventDate', 'venueOrLink', 'isOnline', 'registrationEnabled', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clubId', 'title', 'description', 'eventType', 'eventDate', 'endTime', 'venueOrLink', 'isOnline', 'imageUrl', 'registrationEnabled', 'maxParticipants', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.description, 2, 4000) &&
+        isValidString(data.eventType, 2, 80) &&
+        isValidString(data.eventDate, 4, 40) &&
+        isOptionalString(data, 'endTime', 40) &&
+        isValidString(data.venueOrLink, 2, 300) &&
+        data.isOnline is bool &&
+        isOptionalString(data, 'imageUrl', 500) &&
+        data.registrationEnabled is bool &&
+        (!('maxParticipants' in data) || (data.maxParticipants is number && data.maxParticipants >= 1 && data.maxParticipants <= 10000)) &&
+        data.status in ['upcoming', 'completed', 'cancelled'] &&
+        isValidString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEventRegistration(data) {
+      return data.keys().hasAll(['eventId', 'clubId', 'userUid', 'studentName', 'studentId', 'department', 'academicYear', 'email', 'status', 'registeredAt']) &&
+        data.keys().hasOnly(['eventId', 'clubId', 'userUid', 'studentName', 'studentId', 'department', 'academicYear', 'email', 'status', 'registeredAt']) &&
+        isValidString(data.eventId, 1, 128) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.userUid, 1, 128) &&
+        isValidString(data.studentName, 2, 120) &&
+        isValidString(data.studentId, 2, 40) &&
+        isValidString(data.department, 2, 100) &&
+        isValidString(data.academicYear, 1, 40) &&
+        isValidString(data.email, 3, 200) &&
+        data.status in ['registered', 'attended', 'cancelled'] &&
+        data.registeredAt is timestamp;
+    }
+
+    function isValidGalleryImage(data) {
+      return data.keys().hasAll(['clubId', 'title', 'category', 'imageUrl', 'uploadDate', 'status', 'uploadedBy', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'title', 'caption', 'description', 'category', 'eventName', 'eventDate', 'imageUrl', 'uploadDate', 'status', 'uploadedBy', 'createdAt', 'updatedAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.title, 2, 160) &&
+        isOptionalString(data, 'caption', 500) &&
+        isOptionalString(data, 'description', 1500) &&
+        isValidString(data.category, 2, 80) &&
+        isOptionalString(data, 'eventName', 160) &&
+        isOptionalString(data, 'eventDate', 30) &&
+        isValidString(data.imageUrl, 3, 500) &&
+        isValidString(data.uploadDate, 4, 30) &&
+        data.status in ['published', 'draft'] &&
+        isValidString(data.uploadedBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['clubId', 'title', 'description', 'category', 'fileUrl', 'fileName', 'uploadDate', 'uploadedBy', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'title', 'description', 'category', 'fileUrl', 'fileName', 'fileSize', 'uploadDate', 'uploadedBy', 'createdAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.description, 2, 1500) &&
+        isValidString(data.category, 2, 80) &&
+        isValidString(data.fileUrl, 3, 500) &&
+        isValidString(data.fileName, 1, 200) &&
+        (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0)) &&
+        isValidString(data.uploadDate, 4, 30) &&
+        isValidString(data.uploadedBy, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['clubId', 'title', 'description', 'category', 'technologies', 'teamMembers', 'status', 'submittedByUid', 'submittedByName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'clubId', 'title', 'description', 'problemStatement', 'proposedSolution', 'category', 'technologies', 'teamMembers',
+          'projectLeader', 'mentorName', 'imageUrl', 'demoVideoUrl', 'githubUrl', 'liveUrl', 'projectUrl',
+          'reportUrl', 'reportName', 'supportingDocUrl', 'supportingDocName',
+          'status', 'publicationStatus', 'reviewFeedback', 'submittedByUid', 'submittedByName',
+          'reviewedBy', 'reviewedByName', 'reviewedAt', 'statusHistory', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.description, 5, 3000) &&
+        isOptionalString(data, 'problemStatement', 2000) &&
+        isOptionalString(data, 'proposedSolution', 2000) &&
+        isValidString(data.category, 2, 80) &&
+        data.technologies is list && data.technologies.size() >= 1 && data.technologies.size() <= 15 && data.technologies[0] is string &&
+        data.teamMembers is list && data.teamMembers.size() >= 1 && data.teamMembers.size() <= 15 && data.teamMembers[0] is string &&
+        isOptionalString(data, 'projectLeader', 120) &&
+        isOptionalString(data, 'mentorName', 120) &&
+        isOptionalString(data, 'imageUrl', 500) &&
+        isOptionalString(data, 'demoVideoUrl', 500) &&
+        isOptionalString(data, 'githubUrl', 500) &&
+        isOptionalString(data, 'liveUrl', 500) &&
+        isOptionalString(data, 'projectUrl', 500) &&
+        isOptionalString(data, 'reportUrl', 500) &&
+        isOptionalString(data, 'reportName', 200) &&
+        isOptionalString(data, 'supportingDocUrl', 500) &&
+        isOptionalString(data, 'supportingDocName', 200) &&
+        data.status in ['pending', 'under_review', 'approved', 'rejected', 'modification_required', 'changes_requested', 'archived'] &&
+        (!('publicationStatus' in data) || data.publicationStatus in ['published', 'draft']) &&
+        isOptionalString(data, 'reviewFeedback', 1000) &&
+        isValidString(data.submittedByUid, 1, 128) &&
+        isValidString(data.submittedByName, 1, 120) &&
+        isOptionalString(data, 'reviewedBy', 128) &&
+        isOptionalString(data, 'reviewedByName', 120) &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        isOptionalStatusHistory(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['clubId', 'category', 'rating', 'description', 'isAnonymous', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'submitterUid', 'name', 'email', 'category', 'rating', 'description', 'isAnonymous', 'status', 'adminNotes', 'reviewedBy', 'reviewedAt', 'createdAt']) &&
+        isValidClubId(data.clubId) &&
+        isOptionalString(data, 'submitterUid', 128) &&
+        isOptionalString(data, 'name', 120) &&
+        isOptionalString(data, 'email', 200) &&
+        isValidString(data.category, 2, 80) &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        isValidString(data.description, 5, 2500) &&
+        data.isAnonymous is bool &&
+        data.status in ['unreviewed', 'reviewed'] &&
+        isOptionalString(data, 'adminNotes', 1000) &&
+        isOptionalString(data, 'reviewedBy', 128) &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPerformanceRule(data) {
+      return data.keys().hasAll(['clubId', 'category', 'defaultPoints', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['clubId', 'category', 'defaultPoints', 'description', 'active', 'updatedBy', 'updatedAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.category, 2, 100) &&
+        data.defaultPoints is number && data.defaultPoints >= 0 && data.defaultPoints <= 1000 &&
+        isOptionalString(data, 'description', 400) &&
+        data.active is bool &&
+        isOptionalString(data, 'updatedBy', 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScoreTransaction(data) {
+      return data.keys().hasAll(['clubId', 'memberUid', 'memberName', 'category', 'points', 'reason', 'periodMonth', 'periodSemester', 'awardedByUid', 'awardedByName', 'isCorrection', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'memberUid', 'memberName', 'category', 'points', 'reason', 'activityRefId', 'periodMonth', 'periodSemester', 'awardedByUid', 'awardedByName', 'isCorrection', 'createdAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.memberUid, 1, 128) &&
+        isValidString(data.memberName, 2, 120) &&
+        isValidString(data.category, 2, 100) &&
+        data.points is number && data.points >= -1000 && data.points <= 1000 &&
+        isValidString(data.reason, 2, 500) &&
+        isOptionalString(data, 'activityRefId', 128) &&
+        isValidString(data.periodMonth, 4, 12) &&
+        isValidString(data.periodSemester, 2, 24) &&
+        isValidString(data.awardedByUid, 1, 128) &&
+        isValidString(data.awardedByName, 1, 120) &&
+        data.isCorrection is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMonthlyPerformer(data) {
+      return data.keys().hasAll(['clubId', 'monthKey', 'monthLabel', 'academicYear', 'memberUid', 'memberName', 'totalPoints', 'contributionSummary', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'monthKey', 'monthLabel', 'academicYear', 'memberUid', 'memberName', 'photoUrl', 'totalPoints', 'contributionSummary', 'achievementsSummary', 'status', 'approvedByUid', 'approvedByName', 'approvedAt', 'createdAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.monthKey, 4, 12) &&
+        isValidString(data.monthLabel, 2, 40) &&
+        isValidString(data.academicYear, 2, 40) &&
+        isValidString(data.memberUid, 1, 128) &&
+        isValidString(data.memberName, 2, 120) &&
+        isOptionalString(data, 'photoUrl', 500) &&
+        data.totalPoints is number &&
+        isValidString(data.contributionSummary, 2, 1500) &&
+        isOptionalString(data, 'achievementsSummary', 1500) &&
+        data.status in ['recommended', 'approved'] &&
+        isOptionalString(data, 'approvedByUid', 128) &&
+        isOptionalString(data, 'approvedByName', 120) &&
+        (!('approvedAt' in data) || data.approvedAt is timestamp) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().hasAll(['certificateNumber', 'clubId', 'clubName', 'certificateType', 'recipientName', 'title', 'eventName', 'issueDate', 'signatoryName', 'signatoryDesignation', 'publicationStatus', 'status', 'issuedByUid', 'issuedAt']) &&
+        data.keys().hasOnly([
+          'certificateNumber', 'clubId', 'clubName', 'certificateType', 'issuingOrganization', 'externalCertificateId',
+          'recipientUid', 'recipientName', 'recipientStudentId', 'title', 'description', 'eventName', 'issueDate',
+          'fileUrl', 'fileName', 'signatoryName', 'signatoryDesignation', 'publicationStatus', 'status',
+          'approvalStatus', 'submittedByUid', 'submittedByName', 'reviewFeedback', 'reviewedBy', 'reviewedByName', 'reviewedAt',
+          'statusHistory', 'revokedReason', 'issuedByUid', 'issuedAt', 'updatedAt', 'revokedAt'
+        ]) &&
+        isValidString(data.certificateNumber, 8, 64) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.clubName, 2, 120) &&
+        isValidString(data.certificateType, 2, 80) &&
+        isOptionalString(data, 'issuingOrganization', 180) &&
+        isOptionalString(data, 'externalCertificateId', 100) &&
+        isOptionalString(data, 'recipientUid', 128) &&
+        isValidString(data.recipientName, 2, 120) &&
+        isOptionalString(data, 'recipientStudentId', 40) &&
+        isValidString(data.title, 2, 180) &&
+        isOptionalString(data, 'description', 1500) &&
+        isValidString(data.eventName, 2, 180) &&
+        isValidString(data.issueDate, 4, 30) &&
+        isOptionalString(data, 'fileUrl', 500) &&
+        isOptionalString(data, 'fileName', 200) &&
+        isValidString(data.signatoryName, 2, 120) &&
+        isValidString(data.signatoryDesignation, 2, 120) &&
+        data.publicationStatus in ['published', 'draft'] &&
+        data.status in ['valid', 'revoked'] &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'under_review', 'approved', 'rejected', 'modification_required']) &&
+        isOptionalString(data, 'submittedByUid', 128) &&
+        isOptionalString(data, 'submittedByName', 120) &&
+        isOptionalString(data, 'reviewFeedback', 1000) &&
+        isOptionalString(data, 'reviewedBy', 128) &&
+        isOptionalString(data, 'reviewedByName', 120) &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        isOptionalStatusHistory(data) &&
+        isOptionalString(data, 'revokedReason', 400) &&
+        isValidString(data.issuedByUid, 1, 128) &&
+        data.issuedAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+        (!('revokedAt' in data) || data.revokedAt is timestamp);
+    }
+
+    function isValidTimelineEntry(data) {
+      return data.keys().hasAll(['clubId', 'title', 'description', 'category', 'entryDate', 'year', 'linkedEntityType', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'title', 'description', 'category', 'entryDate', 'year', 'imageUrl', 'linkedEntityType', 'linkedEntityId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidClubId(data.clubId) &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.description, 2, 2000) &&
+        isValidString(data.category, 2, 80) &&
+        isValidString(data.entryDate, 4, 30) &&
+        data.year is number && data.year >= 2000 && data.year <= 2100 &&
+        isOptionalString(data, 'imageUrl', 500) &&
+        data.linkedEntityType in ['event', 'achievement', 'announcement', 'manual'] &&
+        isOptionalString(data, 'linkedEntityId', 128) &&
+        isValidString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'clubId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['recipientUid', 'clubId', 'title', 'message', 'category', 'read', 'linkUrl', 'createdAt']) &&
+        isValidString(data.recipientUid, 1, 128) &&
+        data.clubId in ['cyber-aegis', 'ai-ds', 'both'] &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.message, 2, 600) &&
+        isValidString(data.category, 2, 60) &&
+        data.read is bool &&
+        isOptionalString(data, 'linkUrl', 300) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['clubId', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'createdAt']) &&
+        data.clubId in ['cyber-aegis', 'ai-ds', 'both'] &&
+        isValidString(data.actorUid, 1, 128) &&
+        isValidString(data.actorName, 1, 120) &&
+        isValidString(data.actorRole, 2, 60) &&
+        isValidString(data.action, 2, 120) &&
+        isValidString(data.entityType, 2, 80) &&
+        isValidString(data.entityId, 1, 128) &&
+        isValidString(data.details, 1, 1000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidEmailLog(data) {
+      return data.keys().hasAll(['clubId', 'category', 'recipientEmail', 'subject', 'status', 'sentByUid', 'createdAt']) &&
+        data.keys().hasOnly(['clubId', 'category', 'recipientEmail', 'subject', 'status', 'providerId', 'errorMessage', 'dedupKey', 'sentByUid', 'createdAt']) &&
+        data.clubId in ['cyber-aegis', 'ai-ds', 'both'] &&
+        isValidString(data.category, 2, 80) &&
+        isValidString(data.recipientEmail, 3, 200) &&
+        isValidString(data.subject, 2, 250) &&
+        data.status in ['sent', 'failed', 'pending_configuration'] &&
+        isOptionalString(data, 'providerId', 128) &&
+        isOptionalString(data, 'errorMessage', 500) &&
+        isOptionalString(data, 'dedupKey', 180) &&
+        isValidString(data.sentByUid, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAnyManager());
+      allow list: if isAnyManager();
+      allow create: if isValidId(uid) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isSuperAdmin() || (
+            request.auth.uid == uid &&
+            incoming().uid == request.auth.uid &&
+            incoming().role == 'STUDENT_MEMBER' &&
+            incoming().assignedClub == 'none'
+          )
+        );
+      allow update: if isValidId(uid) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().uid == existing().uid && (
+          isSuperAdmin() || (
+            request.auth.uid == uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'contactEmail', 'clubPosition', 'studentId', 'department', 'academicYear', 'photoUrl', 'emailNotificationsEnabled', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    match /clubs/{clubId} {
+      allow get: if isValidId(clubId);
+      allow list: if true;
+      allow create: if isValidId(clubId) && isSuperAdmin() && isValidClub(incoming()) &&
+        incoming().id == clubId && incoming().updatedAt == request.time;
+      allow update: if isValidId(clubId) && isClubManager(clubId) && isValidClub(incoming()) &&
+        incoming().id == existing().id && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /membership_applications/{applicationId} {
+      allow get: if isValidId(applicationId) && isSignedIn() && (
+        existing().applicantUid == request.auth.uid || isClubSeniorAdmin(existing().clubId)
+      );
+      allow list: if isSignedIn() && (
+        existing().applicantUid == request.auth.uid || isClubSeniorAdmin(existing().clubId)
+      );
+      allow create: if isValidId(applicationId) && isVerifiedUser() && isValidMembershipApplication(incoming()) &&
+        incoming().applicantUid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().presidentApprovalStatus == 'pending' &&
+        incoming().facultyApprovalStatus == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/clubs/$(incoming().clubId));
+      allow update: if isValidId(applicationId) &&
+        isValidMembershipApplication(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().applicantUid == existing().applicantUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isVerifiedUser() &&
+            existing().applicantUid == request.auth.uid &&
+            existing().status == 'modification_required' &&
+            incoming().status == 'pending' &&
+            incoming().presidentApprovalStatus in ['pending', 'approved'] &&
+            incoming().facultyApprovalStatus in ['pending', 'approved'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'studentId', 'department', 'academicYear', 'section', 'email', 'contactNumber',
+              'areasOfInterest', 'technicalSkills', 'motivation', 'status', 'presidentApprovalStatus', 'facultyApprovalStatus', 'statusHistory', 'updatedAt'
+            ])
+          ) ||
+          (isClubSeniorAdmin(existing().clubId) &&
+            isValidDualApprovalTransition(incoming()) && (
+              isSuperAdmin() ||
+              (isClubPresident(existing().clubId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'fullName', 'studentId', 'department', 'academicYear', 'section', 'contactNumber',
+                  'areasOfInterest', 'technicalSkills', 'motivation',
+                  'presidentApprovalStatus', 'presidentReviewedBy', 'presidentReviewerName', 'presidentReviewNotes', 'presidentReviewedAt',
+                  'facultyApprovalStatus', 'status', 'reviewNotes', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'statusHistory', 'updatedAt'
+                ]) && (
+                  ('facultyApprovalStatus' in existing() && incoming().facultyApprovalStatus == existing().facultyApprovalStatus) ||
+                  (!('facultyApprovalStatus' in existing()) && incoming().facultyApprovalStatus == 'pending')
+                )
+              ) ||
+              (isFacultyCoordinator(existing().clubId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'fullName', 'studentId', 'department', 'academicYear', 'section', 'contactNumber',
+                  'areasOfInterest', 'technicalSkills', 'motivation',
+                  'facultyApprovalStatus', 'facultyReviewedBy', 'facultyReviewerName', 'facultyReviewNotes', 'facultyReviewedAt',
+                  'presidentApprovalStatus', 'status', 'reviewNotes', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'statusHistory', 'updatedAt'
+                ]) && (
+                  ('presidentApprovalStatus' in existing() && incoming().presidentApprovalStatus == existing().presidentApprovalStatus) ||
+                  (!('presidentApprovalStatus' in existing()) && incoming().presidentApprovalStatus == 'pending')
+                )
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(applicationId) && isSuperAdmin();
+    }
+
+    match /club_memberships/{membershipId} {
+      allow get: if isValidId(membershipId) && (
+        (existing().status == 'active' && existing().showInPublicDirectory == true) ||
+        (isSignedIn() && existing().memberUid == request.auth.uid) ||
+        isClubManager(existing().clubId)
+      );
+      allow list: if (existing().status == 'active' && existing().showInPublicDirectory == true) ||
+        (isSignedIn() && existing().memberUid == request.auth.uid) ||
+        isClubManager(existing().clubId);
+      allow create: if isValidId(membershipId) && isClubSeniorAdmin(incoming().clubId) &&
+        isValidClubMembership(incoming()) &&
+        incoming().joinedAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isSuperAdmin() || (
+            existsAfter(/databases/$(database)/documents/membership_applications/$(incoming().clubId + '_' + incoming().memberUid)) &&
+            getAfter(/databases/$(database)/documents/membership_applications/$(incoming().clubId + '_' + incoming().memberUid)).data.status == 'approved' &&
+            getAfter(/databases/$(database)/documents/membership_applications/$(incoming().clubId + '_' + incoming().memberUid)).data.presidentApprovalStatus == 'approved' &&
+            getAfter(/databases/$(database)/documents/membership_applications/$(incoming().clubId + '_' + incoming().memberUid)).data.facultyApprovalStatus == 'approved'
+          )
+        );
+      allow update: if isValidId(membershipId) && isValidClubMembership(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().memberUid == existing().memberUid &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time && (
+          isClubSeniorAdmin(existing().clubId) || (
+            isVerifiedUser() &&
+            existing().memberUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'designation', 'photoUrl', 'showInPublicDirectory', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(membershipId) && isSuperAdmin();
+    }
+
+    match /digital_id_verifications/{token} {
+      allow get: if isValidId(token);
+      allow list: if isClubSeniorAdmin(existing().clubId);
+      allow create: if isValidId(token) && isClubSeniorAdmin(incoming().clubId) &&
+        isValidDigitalIdVerification(incoming()) &&
+        incoming().verificationToken == token &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(token) && isClubSeniorAdmin(existing().clubId) &&
+        isValidDigitalIdVerification(incoming()) &&
+        incoming().verificationToken == existing().verificationToken &&
+        incoming().clubId == existing().clubId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(token) && isSuperAdmin();
+    }
+
+    match /achievements/{achievementId} {
+      allow get: if isValidId(achievementId) && (
+        existing().status == 'published' ||
+        (isSignedIn() && (existing().createdBy == request.auth.uid || existing().submittedByUid == request.auth.uid)) ||
+        isClubSeniorAdmin(existing().clubId)
+      );
+      allow list: if existing().status == 'published' ||
+        (isSignedIn() && existing().createdBy == request.auth.uid) ||
+        (isSignedIn() && existing().submittedByUid == request.auth.uid) ||
+        isClubSeniorAdmin(existing().clubId);
+      allow create: if isValidId(achievementId) && isValidAchievement(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (isClubSeniorAdmin(incoming().clubId) &&
+            (incoming().status != 'published' || !('approvalStatus' in incoming()) || incoming().approvalStatus == 'approved')) || (
+            isActiveClubMember(incoming().clubId) &&
+            incoming().status == 'draft' &&
+            incoming().approvalStatus == 'pending'
+          )
+        );
+      allow update: if isValidId(achievementId) && isValidAchievement(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isClubSeniorAdmin(existing().clubId) &&
+            (incoming().status != 'published' || !('approvalStatus' in incoming()) || incoming().approvalStatus == 'approved')) || (
+            isActiveClubMember(existing().clubId) &&
+            (existing().createdBy == request.auth.uid || existing().submittedByUid == request.auth.uid) &&
+            existing().status == 'draft' &&
+            (!('approvalStatus' in existing()) || existing().approvalStatus in ['pending', 'modification_required']) &&
+            incoming().status == 'draft' &&
+            incoming().approvalStatus == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'level', 'eventName', 'achievementDate', 'teamMembers', 'recognitionDetails', 'imageUrl', 'imageUrls', 'certificateUrl', 'status', 'approvalStatus', 'statusHistory', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(achievementId) && isClubSeniorAdmin(existing().clubId);
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (existing().status in ['published', 'archived'] || isClubManager(existing().clubId));
+      allow list: if existing().status in ['published', 'archived'] || isClubManager(existing().clubId);
+      allow create: if isValidId(announcementId) && isClubManager(incoming().clubId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(announcementId) && isClubManager(existing().clubId) &&
+        isValidAnnouncement(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(announcementId) && isClubManager(existing().clubId);
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if true;
+      allow create: if isValidId(eventId) && isClubManager(incoming().clubId) &&
+        isValidEvent(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId) && isClubManager(existing().clubId) &&
+        isValidEvent(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(eventId) && isClubManager(existing().clubId);
+    }
+
+    match /event_registrations/{registrationId} {
+      allow get: if isValidId(registrationId) && isSignedIn() && (
+        existing().userUid == request.auth.uid || isClubManager(existing().clubId)
+      );
+      allow list: if isSignedIn() && (
+        existing().userUid == request.auth.uid || isClubManager(existing().clubId)
+      );
+      allow create: if isValidId(registrationId) && isVerifiedUser() &&
+        isValidEventRegistration(incoming()) &&
+        incoming().userUid == request.auth.uid &&
+        incoming().status == 'registered' &&
+        incoming().registeredAt == request.time &&
+        exists(/databases/$(database)/documents/events/$(incoming().eventId));
+      allow update: if isValidId(registrationId) && isValidEventRegistration(incoming()) &&
+        incoming().eventId == existing().eventId &&
+        incoming().clubId == existing().clubId &&
+        incoming().userUid == existing().userUid &&
+        incoming().registeredAt == existing().registeredAt && (
+          isClubManager(existing().clubId) || (
+            isVerifiedUser() &&
+            existing().userUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+            incoming().status == 'cancelled'
+          )
+        );
+      allow delete: if isValidId(registrationId) && isClubSeniorAdmin(existing().clubId);
+    }
+
+    match /gallery_images/{imageId} {
+      allow get: if isValidId(imageId) && (
+        existing().status == 'published' ||
+        !('status' in existing()) ||
+        isClubManager(existing().clubId)
+      );
+      allow list: if existing().status == 'published' || isClubManager(existing().clubId);
+      allow create: if isValidId(imageId) && isClubManager(incoming().clubId) &&
+        isValidGalleryImage(incoming()) &&
+        incoming().uploadedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(imageId) && isClubManager(existing().clubId) &&
+        isValidGalleryImage(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().uploadedBy == existing().uploadedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(imageId) && isClubManager(existing().clubId);
+    }
+
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if true;
+      allow create: if isValidId(reportId) && isClubManager(incoming().clubId) &&
+        isValidReport(incoming()) &&
+        incoming().uploadedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(reportId) && isClubManager(existing().clubId) &&
+        isValidReport(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().uploadedBy == existing().uploadedBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(reportId) && isClubManager(existing().clubId);
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (
+        existing().status in ['approved', 'archived'] ||
+        (isSignedIn() && existing().submittedByUid == request.auth.uid) ||
+        isClubSeniorAdmin(existing().clubId)
+      );
+      allow list: if existing().status in ['approved', 'archived'] ||
+        (isSignedIn() && existing().submittedByUid == request.auth.uid) ||
+        isClubSeniorAdmin(existing().clubId);
+      allow create: if isValidId(projectId) && isValidProject(incoming()) &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isClubSeniorAdmin(incoming().clubId) || (
+            isActiveClubMember(incoming().clubId) &&
+            incoming().status == 'pending' &&
+            (!('publicationStatus' in incoming()) || incoming().publicationStatus == 'draft')
+          )
+        );
+      allow update: if isValidId(projectId) && isValidProject(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().submittedByUid == existing().submittedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isClubSeniorAdmin(existing().clubId) || (
+            isActiveClubMember(existing().clubId) &&
+            existing().submittedByUid == request.auth.uid &&
+            existing().status in ['pending', 'changes_requested', 'modification_required'] &&
+            incoming().status == 'pending' &&
+            (!('publicationStatus' in incoming()) || incoming().publicationStatus == 'draft') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'problemStatement', 'proposedSolution', 'category', 'technologies', 'teamMembers', 'projectLeader', 'mentorName', 'imageUrl', 'demoVideoUrl', 'githubUrl', 'liveUrl', 'projectUrl', 'reportUrl', 'reportName', 'supportingDocUrl', 'supportingDocName', 'status', 'publicationStatus', 'statusHistory', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(projectId) && isClubSeniorAdmin(existing().clubId);
+    }
+
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isClubSeniorAdmin(existing().clubId);
+      allow list: if isClubSeniorAdmin(existing().clubId);
+      allow create: if isValidId(feedbackId) && isValidFeedback(incoming()) &&
+        incoming().status == 'unreviewed' &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/clubs/$(incoming().clubId));
+      allow update: if isValidId(feedbackId) && isClubSeniorAdmin(existing().clubId) &&
+        isValidFeedback(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'reviewedBy', 'reviewedAt']);
+      allow delete: if isValidId(feedbackId) && isSuperAdmin();
+    }
+
+    match /performance_rules/{ruleId} {
+      allow get: if isValidId(ruleId);
+      allow list: if true;
+      allow create, update: if isValidId(ruleId) && isClubManager(incoming().clubId) &&
+        isValidPerformanceRule(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(ruleId) && isClubSeniorAdmin(existing().clubId);
+    }
+
+    match /score_transactions/{txId} {
+      allow get: if isValidId(txId);
+      allow list: if true;
+      allow create: if isValidId(txId) && isClubManager(incoming().clubId) &&
+        isValidScoreTransaction(incoming()) &&
+        incoming().awardedByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /monthly_performers/{performerId} {
+      allow get: if isValidId(performerId) && (existing().status == 'approved' || isClubManager(existing().clubId));
+      allow list: if existing().status == 'approved' || isClubManager(existing().clubId);
+      allow create: if isValidId(performerId) && isClubSeniorAdmin(incoming().clubId) &&
+        isValidMonthlyPerformer(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(performerId) && isClubSeniorAdmin(existing().clubId) &&
+        isValidMonthlyPerformer(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().monthKey == existing().monthKey &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(performerId) && isSuperAdmin();
+    }
+
+    match /certificates/{certId} {
+      allow get: if isValidId(certId) && (
+        existing().publicationStatus == 'published' ||
+        !('publicationStatus' in existing()) ||
+        (isSignedIn() && (existing().submittedByUid == request.auth.uid || existing().recipientUid == request.auth.uid)) ||
+        isClubSeniorAdmin(existing().clubId)
+      );
+      allow list: if existing().publicationStatus == 'published' ||
+        (isSignedIn() && existing().submittedByUid == request.auth.uid) ||
+        (isSignedIn() && existing().recipientUid == request.auth.uid) ||
+        isClubSeniorAdmin(existing().clubId);
+      allow create: if isValidId(certId) && isValidCertificate(incoming()) &&
+        incoming().issuedByUid == request.auth.uid &&
+        incoming().status == 'valid' &&
+        incoming().issuedAt == request.time && (
+          (isClubSeniorAdmin(incoming().clubId) &&
+            (incoming().publicationStatus != 'published' || !('approvalStatus' in incoming()) || incoming().approvalStatus == 'approved')) || (
+            isVerifiedUser() &&
+            incoming().submittedByUid == request.auth.uid &&
+            incoming().approvalStatus == 'pending' &&
+            incoming().publicationStatus == 'draft'
+          )
+        );
+      allow update: if isValidId(certId) && isValidCertificate(incoming()) &&
+        incoming().certificateNumber == existing().certificateNumber &&
+        incoming().clubId == existing().clubId &&
+        incoming().issuedByUid == existing().issuedByUid &&
+        incoming().issuedAt == existing().issuedAt && (
+          (isClubSeniorAdmin(existing().clubId) &&
+            (incoming().publicationStatus != 'published' || !('approvalStatus' in incoming()) || incoming().approvalStatus == 'approved')) || (
+            isVerifiedUser() &&
+            existing().submittedByUid == request.auth.uid &&
+            existing().approvalStatus in ['pending', 'modification_required'] &&
+            incoming().approvalStatus == 'pending' &&
+            incoming().publicationStatus == 'draft' &&
+            incoming().status == 'valid' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'certificateType', 'issuingOrganization', 'externalCertificateId', 'recipientName', 'recipientStudentId',
+              'title', 'description', 'eventName', 'issueDate', 'fileUrl', 'fileName', 'signatoryName', 'signatoryDesignation',
+              'approvalStatus', 'publicationStatus', 'statusHistory', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(certId) && isClubSeniorAdmin(existing().clubId);
+    }
+
+    match /timeline_entries/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if true;
+      allow create: if isValidId(entryId) && isClubManager(incoming().clubId) &&
+        isValidTimelineEntry(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(entryId) && isClubManager(existing().clubId) &&
+        isValidTimelineEntry(incoming()) &&
+        incoming().clubId == existing().clubId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(entryId) && isClubManager(existing().clubId);
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && existing().recipientUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().recipientUid == request.auth.uid;
+      allow create: if isValidId(notifId) && isAnyManager() &&
+        isValidNotification(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(notifId) && isSignedIn() && existing().recipientUid == request.auth.uid &&
+        isValidNotification(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && isSignedIn() && existing().recipientUid == request.auth.uid;
+    }
+
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && isClubSeniorAdmin(existing().clubId);
+      allow list: if isClubSeniorAdmin(existing().clubId);
+      allow create: if isValidId(logId) && isAnyManager() &&
+        isValidActivityLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /email_logs/{logId} {
+      allow get: if isValidId(logId) && isClubSeniorAdmin(existing().clubId);
+      allow list: if isClubSeniorAdmin(existing().clubId);
+      allow create: if isValidId(logId) && isAnyManager() &&
+        isValidEmailLog(incoming()) &&
+        incoming().sentByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
